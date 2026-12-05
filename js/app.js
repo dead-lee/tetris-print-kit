@@ -1,9 +1,26 @@
+/* 双击 index.html 即可用。按数量排出标准四连块，画成 A4，再装进 Word。 */
 (function () {
   const CELL = 28;
   const PX = 6;
   const PAGE_W = 210;
   const PAGE_H = 297;
   const MAX_EACH = 40;
+  const LAYOUT = {
+    left: 12,
+    right: 198,
+    top: 22,
+    bottom: 286,
+    gap: 12,
+    head: 8,
+  };
+  /* A4 是 11906×16838 twip，1 twip = 635 EMU。
+     图片比页高少 48 twip，段落标记才放得下，于是一图一页。
+     第一页之后用 pageBreakBefore。
+     行高不要写成 exact 1，也不要「整页表格再跟一个分页符」，否则会叠成一页或变成两倍页数。 */
+  const A4_W_TWIP = 11906;
+  const A4_H_TWIP = 16838;
+  const TWIP_TO_EMU = 635;
+  const IMAGE_SHORT_TWIP = 48;
   const ORDER = ["I", "O", "T", "J", "L", "S", "Z"];
   const SHAPES = {
     I: [[0, 0], [0, 1], [0, 2], [0, 3]],
@@ -126,7 +143,7 @@
           cells: box.cells,
           rows: box.rows,
           cols: box.cols,
-          label: type + " " + i,
+          index: i,
         });
       }
       groups.push({ type: type, name: STYLE[type].name, count: n, pieces: pieces });
@@ -135,52 +152,50 @@
     return { groups: groups, counts: chosen, total: total, mode: inkMode() };
   }
 
+  function groupTitle(group, continued) {
+    const tail = continued ? "（续）" : "  ·  " + group.count + " 块";
+    return group.type + "  " + group.name + tail;
+  }
+
   function packCuts(groups) {
-    const left = 12;
-    const right = 198;
-    const top = 22;
-    const bottom = 286;
-    const gap = 12;
-    const headH = 8;
     const pages = [];
-    let page = { items: [], y: top };
+    let page = { items: [], y: LAYOUT.top };
 
     function flush() {
       if (page.items.length) pages.push(page);
-      page = { items: [], y: top };
+      page = { items: [], y: LAYOUT.top };
+    }
+
+    function placeHead(group, continued) {
+      page.items.push({ kind: "head", text: groupTitle(group, continued), y: page.y });
+      page.y += LAYOUT.head;
     }
 
     groups.forEach((group) => {
       const firstH = group.pieces[0].rows * CELL;
-      if (page.items.length && page.y + headH + firstH > bottom) flush();
-      page.items.push({
-        kind: "head",
-        text: group.type + "  " + group.name + "  ·  " + group.count + " 块",
-        y: page.y,
-      });
-      page.y += headH;
-      let x = left;
+      if (page.items.length && page.y + LAYOUT.head + firstH > LAYOUT.bottom) flush();
+      placeHead(group, false);
+      let x = LAYOUT.left;
       let rowH = 0;
       group.pieces.forEach((piece) => {
         const w = piece.cols * CELL;
         const h = piece.rows * CELL;
-        if (x > left && x + w > right) {
-          page.y += rowH + gap;
-          x = left;
+        if (x > LAYOUT.left && x + w > LAYOUT.right) {
+          page.y += rowH + LAYOUT.gap;
+          x = LAYOUT.left;
           rowH = 0;
         }
-        if (page.y + h > bottom) {
+        if (page.y + h > LAYOUT.bottom) {
           flush();
-          page.items.push({ kind: "head", text: group.type + "  " + group.name + "（续）", y: page.y });
-          page.y += headH;
-          x = left;
+          placeHead(group, true);
+          x = LAYOUT.left;
           rowH = 0;
         }
         page.items.push({ kind: "piece", piece: piece, x: x, y: page.y });
-        x += w + gap;
+        x += w + LAYOUT.gap;
         rowH = Math.max(rowH, h);
       });
-      page.y += rowH + gap + 3;
+      page.y += rowH + LAYOUT.gap + 3;
     });
     if (page.items.length) pages.push(page);
     return pages;
@@ -270,7 +285,7 @@
     ctx.font = "700 " + mm(7) + "px " + FONT;
     ctx.fillText(piece.t, tx, ty - mm(3.2));
     ctx.font = "600 " + mm(3.6) + "px " + FONT;
-    ctx.fillText(String(piece.label.split(" ")[1]), tx, ty + mm(4));
+    ctx.fillText(String(piece.index), tx, ty + mm(4));
     ctx.restore();
   }
 
@@ -302,7 +317,7 @@
     ctx.fillText("俄罗斯方块裁剪件", mm(14), mm(14));
     ctx.font = "500 " + mm(4.2) + "px " + FONT;
     const modeName = current.mode === "line" ? "彩色线条" : "整块填色";
-    ctx.fillText("共 " + current.total + " 块。每格边长 28mm。画法：" + modeName + "。剪开后自己摆。", mm(14), mm(28));
+    ctx.fillText("共 " + current.total + " 块。每格边长 " + CELL + "mm。画法：" + modeName + "。剪开后自己摆。", mm(14), mm(28));
 
     current.groups.forEach((group, index) => {
       const x = mm(14 + (index % 4) * 46);
@@ -323,20 +338,22 @@
       ctx.fillText(group.type + "  ×  " + group.count, x + mm(11), y + mm(1.4));
     });
 
+    const barCells = 5;
+    const barMm = CELL * barCells;
     const barY = mm(78);
     ctx.fillStyle = "#161616";
-    ctx.fillRect(mm(14), barY, mm(140), mm(8));
+    ctx.fillRect(mm(14), barY, mm(barMm), mm(8));
     ctx.strokeStyle = "#161616";
     ctx.lineWidth = mm(0.4);
-    for (let i = 0; i <= 5; i++) {
-      const x = mm(14 + 28 * i);
+    for (let i = 0; i <= barCells; i++) {
+      const x = mm(14 + CELL * i);
       ctx.beginPath();
       ctx.moveTo(x, barY - mm(2));
       ctx.lineTo(x, barY + mm(10));
       ctx.stroke();
     }
     ctx.font = "600 " + mm(3.6) + "px " + FONT;
-    ctx.fillText("这根黑条应接近 14 厘米，等于 5 格。差很多时，把打印缩放改成「实际大小」或 100%。", mm(14), mm(94));
+    ctx.fillText("这根黑条应接近 " + (barMm / 10) + " 厘米，等于 " + barCells + " 格。差很多时，把打印缩放改成「实际大小」或 100%。", mm(14), mm(94));
 
     const innerLine = current.mode === "line" ? "里面的彩线只是四小格，不要剪散。" : "里面的浅线只是四小格，不要剪散。";
     const steps = [
@@ -350,7 +367,7 @@
     steps.forEach((line, i) => ctx.fillText(line, mm(14), mm(112 + i * 9)));
     ctx.fillStyle = "#6d6458";
     ctx.font = "500 " + mm(3.5) + "px " + FONT;
-    ctx.fillText("Print on A4 at Actual size / 100%. The black bar is about 14 cm.", mm(14), mm(166));
+    ctx.fillText("Print on A4 at Actual size / 100%. The black bar is about " + (CELL * 5 / 10) + " cm.", mm(14), mm(166));
     footer(ctx, pageNo, pageCount);
   }
 
@@ -526,8 +543,8 @@
   }
 
   async function makeDocx(canvases) {
-    const cx = 11906 * 635;
-    const cy = (16838 - 48) * 635;
+    const cx = A4_W_TWIP * TWIP_TO_EMU;
+    const cy = (A4_H_TWIP - IMAGE_SHORT_TWIP) * TWIP_TO_EMU;
     const pngs = [];
     for (let i = 0; i < canvases.length; i++) pngs.push(await canvasPng(canvases[i]));
     const encoder = new TextEncoder();
@@ -551,7 +568,7 @@
       'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
       'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
       '<w:body>' + body +
-      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:sectPr><w:pgSz w:w="' + A4_W_TWIP + '" w:h="' + A4_H_TWIP + '"/>' +
       '<w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/>' +
       '</w:sectPr></w:body></w:document>';
     const files = [
