@@ -1,26 +1,36 @@
 (function () {
-  const CELL = 16;
+  const CELL = 28;
   const PX = 6;
   const PAGE_W = 210;
   const PAGE_H = 297;
-  const STYLE = {
-    I: { fill: "#14C4D4", ink: "#06262B" },
-    O: { fill: "#F0C400", ink: "#2A2200" },
-    T: { fill: "#B44BD4", ink: "#FFFFFF" },
-    J: { fill: "#2C62F0", ink: "#FFFFFF" },
-    L: { fill: "#F08A12", ink: "#2A1600" },
-    S: { fill: "#1EAE52", ink: "#FFFFFF" },
-    Z: { fill: "#E23A32", ink: "#FFFFFF" },
+  const MAX_EACH = 40;
+  const ORDER = ["I", "O", "T", "J", "L", "S", "Z"];
+  const SHAPES = {
+    I: [[0, 0], [0, 1], [0, 2], [0, 3]],
+    O: [[0, 0], [0, 1], [1, 0], [1, 1]],
+    T: [[0, 0], [0, 1], [0, 2], [1, 1]],
+    J: [[0, 0], [1, 0], [1, 1], [1, 2]],
+    L: [[0, 2], [1, 0], [1, 1], [1, 2]],
+    S: [[0, 1], [0, 2], [1, 0], [1, 1]],
+    Z: [[0, 0], [0, 1], [1, 1], [1, 2]],
   };
-  const NAMES = { I: "I 直线", O: "O 方块", T: "T 形", J: "J 形", L: "L 形", S: "S 形", Z: "Z 形" };
+  const STYLE = {
+    I: { fill: "#14C4D4", ink: "#06262B", pen: "#075860", name: "直线" },
+    O: { fill: "#F0C400", ink: "#2A2200", pen: "#6A5600", name: "方块" },
+    T: { fill: "#B44BD4", ink: "#FFFFFF", pen: "#6A2288", name: "T 形" },
+    J: { fill: "#2C62F0", ink: "#FFFFFF", pen: "#1A3A9A", name: "J 形" },
+    L: { fill: "#F08A12", ink: "#2A1600", pen: "#8A4A08", name: "L 形" },
+    S: { fill: "#1EAE52", ink: "#FFFFFF", pen: "#0E6A32", name: "S 形" },
+    Z: { fill: "#E23A32", ink: "#FFFFFF", pen: "#8E1C18", name: "Z 形" },
+  };
   const FONT = '"PingFang SC","Hiragino Sans GB","Heiti SC","Microsoft YaHei","Noto Sans SC",sans-serif';
 
-  const textInput = document.getElementById("text");
+  const qtyRoot = document.getElementById("qty");
   const previewBtn = document.getElementById("preview");
   const downloadBtn = document.getElementById("download");
   const statusEl = document.getElementById("status");
-  const stageEl = document.getElementById("stage");
   const sheetsEl = document.getElementById("sheets");
+  const inputs = {};
 
   let model = null;
   let pages = [];
@@ -33,72 +43,104 @@
     statusEl.className = warn ? "status warn" : "status";
   }
 
-  function pieceBox(cells) {
-    const rs = cells.map((c) => c[0]);
-    const cs = cells.map((c) => c[1]);
-    const r0 = Math.min.apply(null, rs);
-    const c0 = Math.min.apply(null, cs);
-    return {
-      cells: cells.map((c) => [c[0] - r0, c[1] - c0]),
-      rows: Math.max.apply(null, rs) - r0 + 1,
-      cols: Math.max.apply(null, cs) - c0 + 1,
-    };
+  function shapeBox(cells) {
+    const rows = Math.max.apply(null, cells.map((cell) => cell[0])) + 1;
+    const cols = Math.max.apply(null, cells.map((cell) => cell[1])) + 1;
+    return { cells: cells, rows: rows, cols: cols };
   }
 
-  function buildModel(raw) {
-    const chars = [];
-    const skipped = [];
-    let count = 0;
-    const source = String(raw || "").toUpperCase();
-    for (let i = 0; i < source.length; i++) {
-      const ch = source[i];
-      if (ch === " " || ch === "\n" || ch === "\t") continue;
-      const glyph = window.TETRIS_LETTERS[ch];
-      if (!glyph) {
-        skipped.push(ch);
-        continue;
+  function buildCatalog() {
+    ORDER.forEach((type) => {
+      const card = document.createElement("label");
+      card.className = "piece";
+      const shape = document.createElement("div");
+      shape.className = "shape";
+      const box = shapeBox(SHAPES[type]);
+      shape.style.gridTemplateColumns = "repeat(" + box.cols + ", 12px)";
+      shape.style.gridTemplateRows = "repeat(" + box.rows + ", 12px)";
+      const filled = new Set(box.cells.map((cell) => cell[0] + "," + cell[1]));
+      for (let r = 0; r < box.rows; r++) {
+        for (let c = 0; c < box.cols; c++) {
+          const dot = document.createElement("i");
+          const on = filled.has(r + "," + c);
+          dot.dataset.on = on ? "1" : "0";
+          if (on) {
+            dot.style.setProperty("--c", STYLE[type].fill);
+            dot.style.background = STYLE[type].fill;
+          }
+          shape.appendChild(dot);
+        }
       }
-      count += 1;
-      if (count > 12) {
-        skipped.push("…");
-        break;
-      }
-      const pieces = glyph.pieces.map((p, index) => {
-        const box = pieceBox(p.cells);
-        return {
-          t: p.t,
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const title = document.createElement("strong");
+      title.textContent = type;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.max = String(MAX_EACH);
+      input.step = "1";
+      input.value = "1";
+      input.setAttribute("aria-label", type + " 的数量");
+      input.addEventListener("input", refresh);
+      inputs[type] = input;
+      meta.appendChild(title);
+      meta.appendChild(input);
+      card.appendChild(shape);
+      card.appendChild(meta);
+      qtyRoot.appendChild(card);
+    });
+  }
+
+  function inkMode() {
+    const picked = document.querySelector('input[name="ink"]:checked');
+    return picked && picked.value === "solid" ? "solid" : "line";
+  }
+
+  function paintCatalog() {
+    qtyRoot.classList.toggle("line", inkMode() === "line");
+  }
+
+  function counts() {
+    const result = {};
+    ORDER.forEach((type) => {
+      const raw = Number(inputs[type].value);
+      const value = Number.isFinite(raw) ? Math.floor(raw) : 0;
+      result[type] = Math.max(0, Math.min(MAX_EACH, value));
+    });
+    return result;
+  }
+
+  function buildModel() {
+    const chosen = counts();
+    const groups = [];
+    let total = 0;
+    ORDER.forEach((type) => {
+      const n = chosen[type];
+      if (!n) return;
+      const box = shapeBox(SHAPES[type]);
+      const pieces = [];
+      for (let i = 1; i <= n; i++) {
+        pieces.push({
+          t: type,
           cells: box.cells,
-          cellsAbs: p.cells,
           rows: box.rows,
           cols: box.cols,
-          label: count + "-" + (index + 1),
-        };
-      });
-      chars.push({
-        ch: ch,
-        n: count,
-        cols: glyph.cols,
-        rows: glyph.rows,
-        pieces: pieces,
-      });
-    }
-    const used = {};
-    chars.forEach((job) => job.pieces.forEach((p) => { used[p.t] = true; }));
-    return {
-      chars: chars,
-      skipped: skipped,
-      text: chars.map((c) => c.ch).join(""),
-      used: used,
-      pieces: chars.reduce((sum, job) => sum + job.pieces.length, 0),
-    };
+          label: type + " " + i,
+        });
+      }
+      groups.push({ type: type, name: STYLE[type].name, count: n, pieces: pieces });
+      total += n;
+    });
+    return { groups: groups, counts: chosen, total: total, mode: inkMode() };
   }
 
-  function packCuts(chars) {
+  function packCuts(groups) {
     const left = 12;
     const right = 198;
     const top = 22;
     const bottom = 286;
-    const gap = 8;
+    const gap = 12;
     const headH = 8;
     const pages = [];
     let page = { items: [], y: top };
@@ -108,13 +150,18 @@
       page = { items: [], y: top };
     }
 
-    chars.forEach((job) => {
-      if (page.y + headH > bottom) flush();
-      page.items.push({ kind: "head", text: "第 " + job.n + " 个字  " + job.ch + "  ·  " + job.pieces.length + " 块", y: page.y });
+    groups.forEach((group) => {
+      const firstH = group.pieces[0].rows * CELL;
+      if (page.items.length && page.y + headH + firstH > bottom) flush();
+      page.items.push({
+        kind: "head",
+        text: group.type + "  " + group.name + "  ·  " + group.count + " 块",
+        y: page.y,
+      });
       page.y += headH;
       let x = left;
       let rowH = 0;
-      job.pieces.forEach((piece) => {
+      group.pieces.forEach((piece) => {
         const w = piece.cols * CELL;
         const h = piece.rows * CELL;
         if (x > left && x + w > right) {
@@ -124,7 +171,7 @@
         }
         if (page.y + h > bottom) {
           flush();
-          page.items.push({ kind: "head", text: "第 " + job.n + " 个字  " + job.ch + "（续）", y: page.y });
+          page.items.push({ kind: "head", text: group.type + "  " + group.name + "（续）", y: page.y });
           page.y += headH;
           x = left;
           rowH = 0;
@@ -140,7 +187,7 @@
   }
 
   function contour(ctx, cells, ox, oy) {
-    const set = new Set(cells.map((c) => c[0] + "," + c[1]));
+    const set = new Set(cells.map((cell) => cell[0] + "," + cell[1]));
     const next = new Map();
     cells.forEach((cell) => {
       const r = cell[0];
@@ -166,22 +213,27 @@
     ctx.closePath();
   }
 
-  function drawPiece(ctx, cells, type, label, ox, oy) {
-    const style = STYLE[type];
+  function drawPiece(ctx, piece, ox, oy, mode) {
+    const style = STYLE[piece.t];
+    const cells = piece.cells;
+    const lineMode = mode === "line";
     contour(ctx, cells, ox, oy);
-    ctx.fillStyle = style.fill;
-    ctx.fill();
+    if (!lineMode) {
+      ctx.fillStyle = style.fill;
+      ctx.fill();
+    }
     ctx.save();
     contour(ctx, cells, ox, oy);
     ctx.clip();
-    ctx.strokeStyle = "rgba(0,0,0,0.2)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = lineMode ? style.fill : "rgba(0,0,0,0.22)";
+    ctx.lineWidth = lineMode ? mm(0.9) : 1;
+    ctx.lineJoin = "miter";
     cells.forEach((cell) => {
-      ctx.strokeRect(ox + cell[1] * mm(CELL) + 0.5, oy + cell[0] * mm(CELL) + 0.5, mm(CELL) - 1, mm(CELL) - 1);
+      ctx.strokeRect(ox + cell[1] * mm(CELL), oy + cell[0] * mm(CELL), mm(CELL), mm(CELL));
     });
     contour(ctx, cells, ox, oy);
     ctx.strokeStyle = "#161616";
-    ctx.lineWidth = mm(0.8);
+    ctx.lineWidth = mm(1.1);
     ctx.lineJoin = "miter";
     ctx.miterLimit = 2;
     ctx.stroke();
@@ -214,11 +266,11 @@
     ctx.clip();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = style.ink;
-    ctx.font = "700 " + mm(5.6) + "px " + FONT;
-    ctx.fillText(type, tx, ty - mm(2.3));
-    ctx.font = "600 " + mm(2.7) + "px " + FONT;
-    ctx.fillText(label, tx, ty + mm(3));
+    ctx.fillStyle = lineMode ? style.pen : style.ink;
+    ctx.font = "700 " + mm(7) + "px " + FONT;
+    ctx.fillText(piece.t, tx, ty - mm(3.2));
+    ctx.font = "600 " + mm(3.6) + "px " + FONT;
+    ctx.fillText(String(piece.label.split(" ")[1]), tx, ty + mm(4));
     ctx.restore();
   }
 
@@ -244,85 +296,65 @@
     ctx.textBaseline = "top";
   }
 
-  function drawCover(ctx, model, pageNo, pageCount) {
+  function drawCover(ctx, current, pageNo, pageCount) {
     ctx.fillStyle = "#1d1a16";
     ctx.font = "700 " + mm(8) + "px " + FONT;
-    ctx.fillText("俄罗斯方块字母裁剪件", mm(14), mm(14));
-    ctx.font = "700 " + mm(14) + "px " + FONT;
-    ctx.fillStyle = "#0f8f9c";
-    ctx.fillText(model.text, mm(14), mm(28));
-    ctx.fillStyle = "#1d1a16";
-    ctx.font = "500 " + mm(4) + "px " + FONT;
-    ctx.fillText("共 " + model.chars.length + " 个字符，" + model.pieces + " 块。每格边长 16mm。", mm(14), mm(48));
+    ctx.fillText("俄罗斯方块裁剪件", mm(14), mm(14));
+    ctx.font = "500 " + mm(4.2) + "px " + FONT;
+    const modeName = current.mode === "line" ? "彩色线条" : "整块填色";
+    ctx.fillText("共 " + current.total + " 块。每格边长 28mm。画法：" + modeName + "。剪开后自己摆。", mm(14), mm(28));
 
-    const barX = mm(14);
-    const barY = mm(64);
+    current.groups.forEach((group, index) => {
+      const x = mm(14 + (index % 4) * 46);
+      const y = mm(42 + Math.floor(index / 4) * 12);
+      ctx.lineWidth = mm(0.8);
+      ctx.strokeStyle = STYLE[group.type].fill;
+      if (current.mode === "line") {
+        ctx.strokeRect(x + mm(0.4), y + mm(0.4), mm(8) - mm(0.8), mm(8) - mm(0.8));
+      } else {
+        ctx.fillStyle = STYLE[group.type].fill;
+        ctx.fillRect(x, y, mm(8), mm(8));
+        ctx.strokeStyle = "#161616";
+        ctx.lineWidth = mm(0.3);
+        ctx.strokeRect(x, y, mm(8), mm(8));
+      }
+      ctx.fillStyle = "#1d1a16";
+      ctx.font = "600 " + mm(4) + "px " + FONT;
+      ctx.fillText(group.type + "  ×  " + group.count, x + mm(11), y + mm(1.4));
+    });
+
+    const barY = mm(78);
     ctx.fillStyle = "#161616";
-    ctx.fillRect(barX, barY, mm(160), mm(8));
+    ctx.fillRect(mm(14), barY, mm(140), mm(8));
     ctx.strokeStyle = "#161616";
     ctx.lineWidth = mm(0.4);
-    for (let i = 0; i <= 10; i++) {
-      const x = barX + mm(16 * i);
+    for (let i = 0; i <= 5; i++) {
+      const x = mm(14 + 28 * i);
       ctx.beginPath();
       ctx.moveTo(x, barY - mm(2));
       ctx.lineTo(x, barY + mm(10));
       ctx.stroke();
     }
     ctx.font = "600 " + mm(3.6) + "px " + FONT;
-    ctx.fillText("这根黑条应接近 16 厘米。差很多时，把打印缩放改成「实际大小」或 100%。", mm(14), mm(80));
+    ctx.fillText("这根黑条应接近 14 厘米，等于 5 格。差很多时，把打印缩放改成「实际大小」或 100%。", mm(14), mm(94));
 
+    const innerLine = current.mode === "line" ? "里面的彩线只是四小格，不要剪散。" : "里面的浅线只是四小格，不要剪散。";
     const steps = [
       "1  彩色打印，纸张 A4。不要选「适合页面」，否则格子对不齐。",
       "2  建议 160 克以上的卡纸，剪的时候不容易皱。",
-      "3  沿每块外圈黑线剪开。里面的浅线只是四小格，不要剪散。",
+      "3  沿每块外圈黑线剪开。" + innerLine,
       "4  有字的一面朝上，不要翻面。翻面后 J 和 L、S 和 Z 会互换。",
-      "5  编号 2-3 表示第 2 个字符的第 3 块，与后面的拼装图一致。",
+      "5  方块上的数字只用来清点数量，不代表拼法。",
     ];
     ctx.font = "500 " + mm(4.2) + "px " + FONT;
-    steps.forEach((line, i) => {
-      ctx.fillText(line, mm(14), mm(96 + i * 9));
-    });
-
-    ctx.font = "700 " + mm(4.2) + "px " + FONT;
-    ctx.fillText("颜色对照", mm(14), mm(150));
-    const order = ["I", "O", "T", "J", "L", "S", "Z"];
-    order.forEach((type, i) => {
-      const x = mm(14 + (i % 4) * 46);
-      const y = mm(160 + Math.floor(i / 4) * 16);
-      ctx.fillStyle = STYLE[type].fill;
-      ctx.fillRect(x, y, mm(10), mm(10));
-      ctx.strokeStyle = "#161616";
-      ctx.lineWidth = mm(0.35);
-      ctx.strokeRect(x, y, mm(10), mm(10));
-      ctx.fillStyle = "#1d1a16";
-      ctx.font = "600 " + mm(3.8) + "px " + FONT;
-      const mark = model.used[type] ? "" : "（这次没有）";
-      ctx.fillText(NAMES[type] + mark, x + mm(13), y + mm(2.2));
-    });
-
+    steps.forEach((line, i) => ctx.fillText(line, mm(14), mm(112 + i * 9)));
     ctx.fillStyle = "#6d6458";
     ctx.font = "500 " + mm(3.5) + "px " + FONT;
-    ctx.fillText("Print on A4 at Actual size / 100%. The black bar is 16 cm.", mm(14), mm(202));
+    ctx.fillText("Print on A4 at Actual size / 100%. The black bar is about 14 cm.", mm(14), mm(166));
     footer(ctx, pageNo, pageCount);
   }
 
-  function drawAssembly(ctx, job, pageNo, pageCount) {
-    ctx.fillStyle = "#1d1a16";
-    ctx.font = "700 " + mm(6) + "px " + FONT;
-    ctx.fillText("拼装   第 " + job.n + " 个字   " + job.ch, mm(14), mm(12));
-    ctx.font = "500 " + mm(3.6) + "px " + FONT;
-    ctx.fillStyle = "#6d6458";
-    ctx.fillText("按编号把零件拼成这个图形。格子与零件相同，都是 16mm。", mm(14), mm(21));
-    const letterW = job.cols * CELL;
-    const originX = mm((PAGE_W - letterW) / 2);
-    const originY = mm(32);
-    job.pieces.forEach((piece) => {
-      drawPiece(ctx, piece.cellsAbs, piece.t, piece.label, originX, originY);
-    });
-    footer(ctx, pageNo, pageCount);
-  }
-
-  function drawCut(ctx, page, pageNo, pageCount) {
+  function drawCut(ctx, page, pageNo, pageCount, modelMode) {
     ctx.fillStyle = "#1d1a16";
     ctx.font = "700 " + mm(6) + "px " + FONT;
     ctx.fillText("零件", mm(12), mm(12));
@@ -332,89 +364,54 @@
         ctx.font = "700 " + mm(4) + "px " + FONT;
         ctx.fillText(item.text, mm(12), mm(item.y));
       } else {
-        const piece = item.piece;
-        drawPiece(ctx, piece.cells, piece.t, piece.label, mm(item.x), mm(item.y));
+        drawPiece(ctx, item.piece, mm(item.x), mm(item.y), modelMode);
       }
     });
     footer(ctx, pageNo, pageCount);
   }
 
   function renderPages(current) {
-    const cuts = packCuts(current.chars);
-    const total = 1 + current.chars.length + cuts.length;
+    const cuts = packCuts(current.groups);
+    const total = 1 + cuts.length;
     const canvases = [];
-    let pageNo = 1;
     const cover = newCanvas();
-    drawCover(cover.ctx, current, pageNo, total);
+    drawCover(cover.ctx, current, 1, total);
     canvases.push(cover.canvas);
-    pageNo += 1;
-    current.chars.forEach((job) => {
+    cuts.forEach((page, index) => {
       const sheet = newCanvas();
-      drawAssembly(sheet.ctx, job, pageNo, total);
+      drawCut(sheet.ctx, page, index + 2, total, current.mode);
       canvases.push(sheet.canvas);
-      pageNo += 1;
-    });
-    cuts.forEach((page) => {
-      const sheet = newCanvas();
-      drawCut(sheet.ctx, page, pageNo, total);
-      canvases.push(sheet.canvas);
-      pageNo += 1;
     });
     return canvases;
   }
 
-  function drawMini(current) {
-    stageEl.hidden = current.chars.length === 0;
-    stageEl.innerHTML = "";
-    current.chars.forEach((job) => {
-      const wrap = document.createElement("div");
-      wrap.className = "glyph";
-      const name = document.createElement("div");
-      name.className = "name";
-      name.textContent = job.n + "  " + job.ch + "  ·  " + job.pieces.length + " 块";
-      const grid = document.createElement("div");
-      grid.className = "grid";
-      grid.style.gridTemplateColumns = "repeat(" + job.cols + ", 14px)";
-      const colors = new Map();
-      job.pieces.forEach((piece) => {
-        piece.cellsAbs.forEach((cell) => colors.set(cell[0] + "," + cell[1], STYLE[piece.t].fill));
-      });
-      for (let r = 0; r < job.rows; r++) {
-        for (let c = 0; c < job.cols; c++) {
-          const cell = document.createElement("i");
-          cell.style.background = colors.get(r + "," + c) || "#fffaf3";
-          grid.appendChild(cell);
-        }
-      }
-      wrap.appendChild(name);
-      wrap.appendChild(grid);
-      stageEl.appendChild(wrap);
-    });
+  function keyOf(current) {
+    return current.mode + ORDER.map((type) => type + current.counts[type]).join("");
   }
 
-  function describe(current) {
-    if (!current.chars.length) {
-      const extra = current.skipped.length ? "这些字符还不能拼：" + current.skipped.join(" ") : "先输入 A–Z 或 0–9。";
-      return { message: extra, warn: current.skipped.length > 0, ok: false };
-    }
-    let message = "将生成 " + current.chars.length + " 个字符、" + current.pieces + " 块。";
-    if (current.skipped.length) message += " 已跳过：" + current.skipped.join(" ");
-    return { message: message, warn: current.skipped.length > 0, ok: true };
+  function fileName(current) {
+    const part = current.groups.map((group) => group.type + group.count).join("-");
+    const modeName = current.mode === "line" ? "线条" : "填色";
+    return (part || "tetris") + "-" + modeName + ".docx";
   }
 
   function refresh() {
-    model = buildModel(textInput.value);
-    const info = describe(model);
-    setStatus(info.message, info.warn);
-    drawMini(model);
-    const key = model.text + "|" + model.skipped.join("");
-    if (key !== renderedKey) {
+    model = buildModel();
+    paintCatalog();
+    if (!model.total) {
+      setStatus("至少填一种方块的数量。每种最多 " + MAX_EACH + " 块。", true);
+      previewBtn.disabled = true;
+    } else {
+      const summary = model.groups.map((group) => group.type + "×" + group.count).join("  ");
+      setStatus("将生成 " + model.total + " 块：" + summary + "。");
+      previewBtn.disabled = false;
+    }
+    if (keyOf(model) !== renderedKey) {
       pages = [];
       renderedKey = "";
       downloadBtn.disabled = true;
       sheetsEl.innerHTML = "";
     }
-    previewBtn.disabled = !info.ok;
   }
 
   function showPages() {
@@ -424,15 +421,14 @@
   }
 
   async function ensurePages() {
-    const key = model.text + "|" + model.skipped.join("");
+    const key = keyOf(model);
     if (renderedKey === key && pages.length) return pages;
     setStatus("正在排版打印页…");
     await new Promise((resolve) => setTimeout(resolve, 30));
     pages = renderPages(model);
     renderedKey = key;
     downloadBtn.disabled = false;
-    const cuts = pages.length - 1 - model.chars.length;
-    setStatus("已生成 " + pages.length + " 页：说明 1 页，拼装 " + model.chars.length + " 页，零件 " + cuts + " 页。");
+    setStatus("已生成 " + pages.length + " 页：说明 1 页，零件 " + (pages.length - 1) + " 页。");
     return pages;
   }
 
@@ -595,7 +591,7 @@
   }
 
   previewBtn.addEventListener("click", async () => {
-    if (!model || !model.chars.length) return;
+    if (!model || !model.total) return;
     previewBtn.disabled = true;
     try {
       await ensurePages();
@@ -603,11 +599,11 @@
     } catch (error) {
       setStatus("生成失败，请换一个浏览器再试。", true);
     }
-    previewBtn.disabled = false;
+    previewBtn.disabled = !model.total;
   });
 
   downloadBtn.addEventListener("click", async () => {
-    if (!model || !model.chars.length) return;
+    if (!model || !model.total) return;
     downloadBtn.disabled = true;
     try {
       await ensurePages();
@@ -616,30 +612,32 @@
       const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
+      const name = fileName(model);
       link.href = url;
-      link.download = model.text + "-tetris.docx";
+      link.download = name;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      setStatus("已下载 " + model.text + "-tetris.docx。用 Word 或 WPS 打开，按实际大小打印。");
+      setStatus("已下载 " + name + "。用 Word 或 WPS 打开，按实际大小打印。");
     } catch (error) {
       setStatus("Word 没有生成成功，请换一个浏览器再试。", true);
     }
     downloadBtn.disabled = false;
   });
 
-  document.querySelectorAll("[data-sample]").forEach((button) => {
+  document.querySelectorAll('input[name="ink"]').forEach((input) => {
+    input.addEventListener("change", refresh);
+  });
+
+  document.querySelectorAll("[data-fill]").forEach((button) => {
     button.addEventListener("click", () => {
-      textInput.value = button.getAttribute("data-sample");
+      const value = button.getAttribute("data-fill");
+      ORDER.forEach((type) => { inputs[type].value = value; });
       refresh();
     });
   });
 
-  textInput.addEventListener("input", refresh);
-  textInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") previewBtn.click();
-  });
-
+  buildCatalog();
   refresh();
 })();

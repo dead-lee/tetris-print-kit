@@ -3,35 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>俄罗斯方块字母裁剪件</title>
+  <title>俄罗斯方块裁剪件</title>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <main class="app">
     <header class="masthead">
-      <h1>俄罗斯方块字母裁剪件</h1>
-      <p>输入字母或数字，生成一套可以打印、剪开、再拼回去的标准四连块。每块都是 4 个小格，格子边长 16 毫米，颜色按俄罗斯方块区分。不需要安装，也不需要联网。把整个文件夹拷到别的电脑，双击 <code>index.html</code> 就能用。</p>
+      <h1>俄罗斯方块裁剪件</h1>
+      <p>选择 I、O、T、J、L、S、Z 各要几块，生成一份可以打印裁剪的 Word。每块都是标准四连块，格子边长 28 毫米，常见的三格宽方块一行大约两块。剪下来之后怎么摆，由你自己决定。不需要安装，也不需要联网。把整个文件夹拷到别的电脑，双击 <code>index.html</code> 就能用。</p>
     </header>
 
     <section class="panel">
+      <div id="qty" class="qty"></div>
+      <fieldset class="style-pick">
+        <legend>画法</legend>
+        <label><input type="radio" name="ink" value="line" checked> 彩色线条</label>
+        <label><input type="radio" name="ink" value="solid"> 整块填色</label>
+        <span>线条适合喷墨，省墨，纸也不容易湿。整块填色颜色更实。</span>
+      </fieldset>
       <div class="controls">
-        <input id="text" type="text" maxlength="40" placeholder="例如 HELLO、TETRIS、2026" autocomplete="off" spellcheck="false">
+        <button type="button" data-fill="1">每种 1 块</button>
+        <button type="button" data-fill="4">每种 4 块</button>
+        <button type="button" data-fill="0">清空</button>
         <button id="preview" class="primary" type="button">生成打印页</button>
         <button id="download" type="button" disabled>下载 Word</button>
       </div>
-      <div class="examples">
-        <button type="button" data-sample="HELLO">HELLO</button>
-        <button type="button" data-sample="TETRIS">TETRIS</button>
-        <button type="button" data-sample="2026">2026</button>
-      </div>
-      <p id="status" class="status">先输入 A–Z 或 0–9。空格会忽略，一次最多 12 个字符。</p>
-      <div id="stage" class="stage" hidden></div>
+      <p id="status" class="status">每种填数量。Z 是 S 的镜像，单列一种。</p>
     </section>
 
     <section id="sheets" class="pages" aria-live="polite"></section>
-    <p class="note">打印时选 A4、彩色、缩放「实际大小 / 100%」。说明页上的黑条应接近 16 厘米。沿每块外圈黑线剪，不要把里面四小格剪散，也不要翻面。</p>
+    <p class="note">打印时选 A4、彩色、缩放「实际大小 / 100%」。说明页上的黑条应接近 14 厘米。沿每块外圈黑线剪，不要把里面四小格剪散，也不要翻面。</p>
   </main>
-  <script src="js/letters.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
